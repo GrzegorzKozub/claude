@@ -15,6 +15,20 @@
     "extensionToLanguage": { ".lua": "lua" },
     "settings": { "Lua": { "runtime": { "version": "LuaJIT" } } }
   },
+  "powershell-editor-services": {
+    "command": "pwsh",
+    "args": [
+      "-NoLogo",
+      "-NoProfile",
+      "-Command",
+      "$pses = \"$env:LOCALAPPDATA\\mise\\installs\\github-power-shell-power-shell-editor-services\\latest\"; & \"$pses\\PowerShellEditorServices\\Start-EditorServices.ps1\" -BundledModulesPath $pses -HostName claude -LanguageServiceOnly -LogLevel Warning -LogPath '${CLAUDE_PLUGIN_DATA}' -SessionDetailsPath '${CLAUDE_PLUGIN_DATA}/session.json' -Stdio"
+    ],
+    "extensionToLanguage": {
+      ".ps1": "powershell",
+      ".psd1": "powershell",
+      ".psm1": "powershell"
+    }
+  },
   "rust-analyzer": {
     "command": "rust-analyzer",
     "extensionToLanguage": { ".rs": "rust" },

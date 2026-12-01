@@ -70,5 +70,6 @@
   "skipWorkflowUsageWarning": true,
   "theme": "custom:gruvbox-material-dark",
   "editorMode": "vim",
+  "preferredNotifChannel": "terminal_bell",
   "teammateMode": "tmux"
 }

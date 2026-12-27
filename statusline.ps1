@@ -61,17 +61,40 @@ function Get-CtxIcon([double]$pct) {
   return $CTX_ICONS[$idx]
 }
 
+function Get-GitState([string]$gitDir) {
+  $name = ''; $path = ''; $step = ''; $total = ''; $head = ''
+  if (Test-Path -LiteralPath "$gitDir/rebase-merge") {
+    $name = 'rebase'; $path = "$gitDir/rebase-merge"; $step = 'msgnum'; $total = 'end'
+  } elseif (Test-Path -LiteralPath "$gitDir/rebase-apply") {
+    $path = "$gitDir/rebase-apply"; $step = 'next'; $total = 'last'
+    $name = if (Test-Path -LiteralPath "$path/applying") { 'am' } else { 'rebase' }
+  } elseif (Test-Path -LiteralPath "$gitDir/MERGE_HEAD") { $name = 'merge' }
+  elseif (Test-Path -LiteralPath "$gitDir/CHERRY_PICK_HEAD") { $name = 'cherry-pick' }
+  elseif (Test-Path -LiteralPath "$gitDir/REVERT_HEAD") { $name = 'revert' }
+  elseif ($todo = Get-Content -LiteralPath "$gitDir/sequencer/todo" -TotalCount 1) {
+    $name = if ($todo -like 'revert *') { 'revert' } else { 'cherry-pick' }
+  } elseif (Test-Path -LiteralPath "$gitDir/BISECT_LOG") { $name = 'bisect' }
+  if ($path) {
+    $step  = Get-Content -LiteralPath "$path/$step" -TotalCount 1
+    $total = Get-Content -LiteralPath "$path/$total" -TotalCount 1
+    $head  = Get-Content -LiteralPath "$path/head-name" -TotalCount 1
+    if ($step -and $total) { $name += " ${step}󰿟${total}" }
+  }
+  return $name, $(if ($head -match '^refs/heads/(.+)') { $Matches[1] } else { '' })
+}
+
 if ($DIR -and (Test-CacheStale)) {
   $TAG    = git -C "$DIR" describe --exact-match --tags HEAD 2>$null
   $BEHIND = 0; $AHEAD = 0; $CONFLICTED = 0; $STAGED = 0; $UNSTAGED = 0; $UNTRACKED = 0
-  $BRANCH = ''
+  $BRANCH = ''; $STATE = ''; $STATE_BRANCH = ''; $HASH = 0; $STASHES = 0
 
-  # Single call replaces: symbolic-ref + rev-list + status --porcelain
-  $porcelain = git -C "$DIR" status --porcelain=v2 --branch 2>$null
+  # Single call replaces: symbolic-ref + rev-list (upstream and stash) + status --porcelain
+  $porcelain = git -C "$DIR" status --porcelain=v2 --branch --show-stash 2>$null
   foreach ($line in $porcelain) {
     switch -Regex ($line) {
       '^# branch\.head (.+)'          { $BRANCH = $Matches[1]; break }
       '^# branch\.ab \+(\d+) -(\d+)' { $AHEAD = [int]$Matches[1]; $BEHIND = [int]$Matches[2]; break }
+      '^# stash (\d+)'                { $STASHES = [int]$Matches[1]; break }
       '^\?'                           { $UNTRACKED++; break }
       '^u'                            { $CONFLICTED++; break }
       '^[12]' {
@@ -83,11 +106,18 @@ if ($DIR -and (Test-CacheStale)) {
     }
   }
 
-  if ($BRANCH -eq '(detached)') {
-    $BRANCH = if ($TAG) { $TAG } else { git -C "$DIR" rev-parse --short HEAD 2>$null }
+  if ($BRANCH) {
+    $GIT_DIR_PATH, $SHORT_HASH = git -C "$DIR" rev-parse --absolute-git-dir --short HEAD 2>$null
+    $STATE, $STATE_BRANCH = Get-GitState $GIT_DIR_PATH
   }
 
-  "$BRANCH|$TAG|$BEHIND|$AHEAD|$CONFLICTED|$STAGED|$UNSTAGED|$UNTRACKED" |
+  if ($BRANCH -eq '(detached)') {
+    if ($STATE_BRANCH) { $BRANCH = $STATE_BRANCH; $TAG = '' }
+    elseif ($TAG) { $BRANCH = $TAG }
+    else { $BRANCH = $SHORT_HASH; $HASH = 1 }
+  }
+
+  "$BRANCH|$TAG|$BEHIND|$AHEAD|$CONFLICTED|$STAGED|$UNSTAGED|$UNTRACKED|$STATE|$HASH|$STASHES" |
     Set-Content $CACHE_FILE -NoNewline -Encoding UTF8
 }
 
@@ -101,6 +131,9 @@ if (Test-Path $CACHE_FILE) {
   $STAGED     = [int]$cached[5]
   $UNSTAGED   = [int]$cached[6]
   $UNTRACKED  = [int]$cached[7]
+  $STATE      = $cached[8]
+  $HASH       = [int]$cached[9]
+  $STASHES    = [int]$cached[10]
 }
 
 if ($BRANCH.Length   -gt 16) { $BRANCH   = $BRANCH.Substring(0, 15)   + '…' }
@@ -141,16 +174,20 @@ if ($BRANCH) {
     $GIT_STR = "$e[35m$BRANCH$e[0m"
   } elseif ($TAG) {
     $GIT_STR = "$e[34m$BRANCH$e[0m $e[35m$TAG$e[0m"
+  } elseif ($HASH) {
+    $GIT_STR = "$e[33m$BRANCH$e[0m"
   } else {
     $GIT_STR = "$e[34m$BRANCH$e[0m"
   }
   $gitFlags = @()
-  if ($BEHIND     -gt 0) { $gitFlags += "$e[33m↓$BEHIND$e[0m" }
-  if ($AHEAD      -gt 0) { $gitFlags += "$e[32m↑$AHEAD$e[0m" }
-  if ($CONFLICTED -gt 0) { $gitFlags += "$e[31m?$CONFLICTED$e[0m" }
-  if ($STAGED     -gt 0) { $gitFlags += "$e[32m+$STAGED$e[0m" }
-  if ($UNSTAGED   -gt 0) { $gitFlags += "$e[33m~$UNSTAGED$e[0m" }
-  if ($UNTRACKED  -gt 0) { $gitFlags += "$e[31m*$UNTRACKED$e[0m" }
+  if ($STATE)            { $gitFlags += "$e[33m$STATE$e[0m" }
+  if ($BEHIND     -gt 0) { $gitFlags += "$e[33m󰁅$BEHIND$e[0m" }
+  if ($AHEAD      -gt 0) { $gitFlags += "$e[32m󰁝$AHEAD$e[0m" }
+  if ($STASHES    -gt 0) { $gitFlags += "$e[35m󰁍$STASHES$e[0m" }
+  if ($CONFLICTED -gt 0) { $gitFlags += "$e[31m×$CONFLICTED$e[0m" }
+  if ($STAGED     -gt 0) { $gitFlags += "$e[32m󰄬$STAGED$e[0m" }
+  if ($UNSTAGED   -gt 0) { $gitFlags += "$e[33m󰜥$UNSTAGED$e[0m" }
+  if ($UNTRACKED  -gt 0) { $gitFlags += "$e[31m󰐕$UNTRACKED$e[0m" }
   if ($gitFlags) { $GIT_STR = (@($GIT_STR) + $gitFlags | Where-Object { $_ }) -join ' ' }
   if ($GIT_STR) { $PARTS.Add($GIT_STR) }
 }
@@ -208,7 +245,7 @@ if ($USED) {
     if ($winStr -and $curStr[-1] -ceq $winStr[-1] -and $curStr[-1] -cin 'k', 'M') {
       $curStr = $curStr.Substring(0, $curStr.Length - 1)
     }
-    if ($winStr) { $curStr += "/$winStr" }
+    if ($winStr) { $curStr += "󰿟$winStr" }
     $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}% $curStr$e[0;${CTX_FG}m$pr$e[0m")
   } else {
     $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}%$e[0;${CTX_FG}m$pr$e[0m")

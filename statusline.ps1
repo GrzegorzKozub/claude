@@ -34,7 +34,7 @@ function Test-CacheStale {
 
 function Format-Tokens([long]$n) {
   if ($n -ge 1000000) { return "$([Math]::Floor(($n + 500000) / 1000000))M" }
-  if ($n -ge 1000)    { return "$([Math]::Floor(($n + 500) / 1000))k" }
+  if ($n -ge 1000)    { return "$([Math]::Floor(($n + 500) / 1000))ĸ" }
   return "$n"
 }
 
@@ -242,13 +242,13 @@ if ($USED) {
       if ($win -gt 0) { $winStr = Format-Tokens ([long]$win) }
     }
     # 32k of 400k reads as 32/400k: drop the numerator's unit when it matches
-    if ($winStr -and $curStr[-1] -ceq $winStr[-1] -and $curStr[-1] -cin 'k', 'M') {
+    if ($winStr -and $curStr[-1] -ceq $winStr[-1] -and $curStr[-1] -cin 'ĸ', 'M') {
       $curStr = $curStr.Substring(0, $curStr.Length - 1)
     }
     if ($winStr) { $curStr += "󰿟$winStr" }
-    $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}% $curStr$e[0;${CTX_FG}m$pr$e[0m")
+    $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}󱉸 $curStr$e[0;${CTX_FG}m$pr$e[0m")
   } else {
-    $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}%$e[0;${CTX_FG}m$pr$e[0m")
+    $PARTS.Add("$e[${CTX_FG}m$pl$e[${CTX_BG};30m$CTX_GLYPH ${USED_INT}󱉸$e[0;${CTX_FG}m$pr$e[0m")
   }
   if ($CUR_IN -and [long]$CUR_IN -gt $COMPACT_HINT_TOKENS) {
     $ICON_COMPACT = [char]::ConvertFromUtf32(0xF084D)
@@ -269,7 +269,7 @@ $limits = foreach ($w in @(@($ICON_5H, $data.rate_limits.five_hour), @($ICON_7D,
   if ($null -eq $pct -or $pct -eq '') { continue }
   $p = [int][Math]::Round([double]$pct, 0, [MidpointRounding]::AwayFromZero)
   $c = if ($p -ge 90) { 31 } elseif ($p -ge 80) { 33 } else { 90 }
-  $s = "$e[${c}m$($w[0]) ${p}%"
+  $s = "$e[${c}m$($w[0]) ${p}󱉸"
   if ($p -ge 80) {
     $left = Format-Remaining $w[1].resets_at
     if ($left) { $s += " $left" }
